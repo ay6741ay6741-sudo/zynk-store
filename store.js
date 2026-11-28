@@ -147,7 +147,7 @@ const PORTS = {
 const portBtn = (side, k) => `<button class="port" type="button" data-port="${side}:${k}" aria-pressed="false"><svg viewBox="0 0 56 30" aria-hidden="true">${PORTS[k][1]}</svg>${PORTS[k][0]}</button>`;
 
 function renderHome() {
-  $('#navLinks').innerHTML = DEPTS.map((d) => `<a href="#/shop/${d.id}">${esc(d.short)}</a>`).join('');
+  $('#navLinks').innerHTML = DEPTS.slice(0, 7).map((d) => `<a href="#/shop/${d.id}">${esc(d.short)}</a>`).join('');
   $('#heroArt').innerHTML = pic(byId['snap-bank'], 'gunmetal').replace('loading="lazy"', 'fetchpriority="high"');
   $('#sats').innerHTML = ['braided-cable', 'four-port', 'mini-speaker'].map((id) => `<div class="sat">${pic(byId[id], byId[id].tones[0], 1)}</div>`).join('');
   const words = [...DEPTS.map((d) => d.name), 'Chargers', 'Stands', 'Hubs', 'Earbuds'];
@@ -196,7 +196,7 @@ function applyFilter(animate) {
   const rank = { featured: (a, b) => (a.featured || 99) - (b.featured || 99) || PRODUCTS.indexOf(a) - PRODUCTS.indexOf(b), low: (a, b) => a.price - b.price, high: (a, b) => b.price - a.price, name: (a, b) => a.name.localeCompare(b.name) }[F.sort];
   const order = [...PRODUCTS].sort(rank);
   const show = (p) => (F.dept === 'all' || p.dept === F.dept) && (!q || `${p.name} ${dept[p.dept].name}`.toLowerCase().includes(q));
-  const state = animate && MOTION && window.Flip ? Flip.getState(cards) : null;
+  const state = animate && MOTION && window.Flip && cards.length <= 80 ? Flip.getState(cards) : null;   // a re-flow animation of hundreds of tiles would stutter
   let n = 0;
   // every product sits under its category heading; sorting and searching work inside each category
   $$('.grid-head', grid).forEach((h) => h.remove());

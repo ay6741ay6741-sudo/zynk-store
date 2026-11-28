@@ -1,3 +1,5 @@
+import { MORE_DEPTS, MORE } from './products-more.js';
+import { SHOTS } from './shots.js';
 // The whole catalogue and the store settings live in this one file. Change words, prices and colours here.
 // Nothing in here is a measured spec: capacities, wattages and cable lengths are left out until the supplier's
 // sheet is in hand. Add them per product as  specs: [['Capacity', '10,000 mAh'], ...]  and the product page shows them.
@@ -206,3 +208,10 @@ export const HELP = [
   ['Will a charger or power bank work with my device?', 'Check two things on the product page against your device: the socket type and the power. Phones, tablets and laptops ask for very different amounts of power, and a charger that is too small will charge slowly or not at all.'],
   ['Does my bag stay saved?', 'Yes. The bag is saved on this device, in this browser, until you empty it.'],
 ];
+
+// The rest of the catalogue (products-more.js): 12 more categories and 245 more products, one colour each. A product
+// shows its studio picture once its id is listed in shots.js (written when the pictures are saved); until then it shows
+// the drawing named in its row.
+DEPTS.push(...MORE_DEPTS);
+const shot = new Set(SHOTS);
+PRODUCTS.push(...MORE.map(([id, dept, name, price, art, tone, line, good, check]) => ({ id, dept, name, price, art, tones: [tone], ...(shot.has(id) ? { img: `img/${id}.webp` } : {}), line, good, check })));
