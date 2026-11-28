@@ -198,7 +198,13 @@ function applyFilter(animate) {
   const show = (p) => (F.dept === 'all' || p.dept === F.dept) && (!q || `${p.name} ${dept[p.dept].name}`.toLowerCase().includes(q));
   const state = animate && MOTION && window.Flip ? Flip.getState(cards) : null;
   let n = 0;
-  order.forEach((p) => { const el = cards.find((c) => c.dataset.id === p.id), on = show(p); el.classList.toggle('off', !on); grid.appendChild(el); n += on; });
+  // every product sits under its category heading; sorting and searching work inside each category
+  $$('.grid-head', grid).forEach((h) => h.remove());
+  DEPTS.forEach((d) => {
+    const list = order.filter((p) => p.dept === d.id), vis = list.filter(show);
+    if (vis.length) { const h = document.createElement('h3'); h.className = 'grid-head'; h.id = `cat-${d.id}`; h.innerHTML = `${esc(d.name)} <span>${vis.length}</span>`; grid.appendChild(h); }
+    list.forEach((p) => { const el = cards.find((c) => c.dataset.id === p.id), on = vis.includes(p); el.classList.toggle('off', !on); grid.appendChild(el); n += on; });
+  });
   $('#shopCount').textContent = n; $('#empty').hidden = n > 0;
   $$('.chip').forEach((c) => c.setAttribute('aria-pressed', String(c.dataset.dept === F.dept)));
   markNav(F.dept);
