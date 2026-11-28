@@ -3,18 +3,17 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Perigee: power, kept close</title>
-<meta name="description" content="Power banks, chargers, cables and cases for the gear you already carry.">
+<title>Zynk: everyday tech, from $5.99</title>
+<meta name="description" content="Zynk: power banks, chargers, cables, speakers, stands and cases, from $5.99.">
 <meta name="theme-color" content="#050506">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23050506'/%3E%3Ccircle cx='16' cy='16' r='6' fill='%23f3f2ee'/%3E%3Cellipse cx='16' cy='16' rx='13' ry='4' fill='none' stroke='%235b84ff' stroke-width='1.6' transform='rotate(-24 16 16)'/%3E%3C/svg%3E">
 <meta property="og:type" content="website">
-<meta property="og:url" content="https://ay6741ay6741-sudo.github.io/perigee-store/">
-<meta property="og:image" content="https://ay6741ay6741-sudo.github.io/perigee-store/img/snap-bank.webp">
+<meta property="og:url" content="https://ay6741ay6741-sudo.github.io/zynk-store/">
+<meta property="og:image" content="https://ay6741ay6741-sudo.github.io/zynk-store/img/snap-bank.webp">
 <meta name="twitter:card" content="summary_large_image">
-<meta property="og:title" content="Perigee: power, kept close">
+<meta property="og:title" content="Zynk: everyday tech, from $5.99">
 <meta property="og:description" content="Power banks, chargers, cables and cases for the gear you already carry.">
 <link rel="stylesheet" href="store.css">
-<noscript><style>.loader{display:none}</style></noscript>
 </head>
 <body>
 <a class="skip" href="#/shop">Skip to products</a>
@@ -22,14 +21,13 @@
 <canvas class="stars" id="stars" aria-hidden="true"></canvas>
 <div class="spot" id="spot" aria-hidden="true"></div>
 <div class="grain" aria-hidden="true"></div>
-<div class="loader" id="loader" aria-hidden="true"><svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="20"/><ellipse cx="60" cy="60" rx="54" ry="16" transform="rotate(-24 60 60)"/></svg><b id="loadNum">0</b></div>
 <div class="cur" id="cur" aria-hidden="true"><span id="curText"></span></div>
 <div class="curtain" aria-hidden="true"><i></i></div>
 
 <header class="nav" id="nav">
-  <a class="brand" href="#/" aria-label="Perigee, home">
+  <a class="brand" href="#/" aria-label="Zynk, home">
     <svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="6.5" fill="currentColor"/><ellipse cx="16" cy="16" rx="14" ry="4.2" fill="none" stroke="var(--blue)" stroke-width="1.5" transform="rotate(-24 16 16)"/></svg>
-    <span>Perigee</span>
+    <span>Zynk</span>
   </a>
   <nav class="nav-links" aria-label="Departments" id="navLinks"></nav>
   <div class="nav-tools">
@@ -43,10 +41,10 @@
   <div id="home">
     <section class="hero" id="hero">
       <div class="hero-copy">
-        <h1 id="heroTitle">Power,<br>kept close.</h1>
-        <p class="hero-sub">Power banks, chargers, cables and cases for the gear you already carry.</p>
+        <h1 id="heroTitle">Everyday tech,<br>from $5.99.</h1>
+        <p class="hero-sub">Power banks, chargers, cables, speakers, stands and cases. 28 products, every price on the page, one tap to add.</p>
         <div class="cta">
-          <a class="btn solid magnet" href="#/shop"><span>Shop all products</span></a>
+          <a class="btn solid magnet" href="#/shop"><span>Shop all 28</span></a>
           <a class="btn ghost magnet" href="#/find"><span>Find my cable</span></a>
         </div>
       </div>
@@ -57,48 +55,26 @@
         <svg class="ring ring-front" viewBox="0 0 800 800"><g transform="rotate(-18 400 400)"><ellipse cx="400" cy="400" rx="372" ry="118"/><ellipse cx="400" cy="400" rx="300" ry="92"/><ellipse cx="400" cy="400" rx="236" ry="70"/></g></svg>
         <div class="sats" id="sats"></div>
       </div>
-      <div class="hero-foot" id="heroFoot"></div>
+      <div class="hero-foot trust" id="heroFoot"><span>No account needed</span><span>Your bag saves on this device</span><span>Every price shown up front</span></div>
+    </section>
+
+    <section class="shop" id="shop">
+      <header class="head">
+        <h2>All products</h2>
+        <p><span id="shopCount">28</span> shown</p>
+      </header>
+      <div class="bar">
+        <div class="chips" id="chips" role="group" aria-label="Department"></div>
+        <div class="bar-tools">
+          <label class="field"><span class="sr">Search products</span><input id="q" type="search" placeholder="Search" autocomplete="off"></label>
+          <label class="field"><span class="sr">Sort</span><select id="sort"><option value="featured">Featured</option><option value="low">Price, low to high</option><option value="high">Price, high to low</option><option value="name">Name, A to Z</option></select></label>
+        </div>
+      </div>
+      <div class="grid" id="grid"></div>
+      <p class="empty" id="empty" hidden>Nothing matches that. <button type="button" class="linkish" id="clear">Show everything</button></p>
     </section>
 
     <div class="tape" aria-hidden="true"><div class="tape-run" id="tape"></div></div>
-
-    <section class="say" id="say">
-      <p class="say-text" id="sayText">Small things run the whole day. A cable that fits. A charger that keeps up. A battery that is still there when the screen says nine percent. We stock those, and nothing else.</p>
-    </section>
-
-    <section class="day" id="day">
-      <div class="day-pin">
-        <header class="head">
-          <h2 class="rise">A day in orbit.</h2>
-          <p>Five moments, five things that earn their place in the bag.</p>
-        </header>
-        <div class="day-clock" id="dayClock" aria-hidden="true">07:40</div>
-        <div class="day-stage">
-          <svg class="dial" viewBox="0 0 600 600" aria-hidden="true"><circle cx="300" cy="300" r="270" class="dial-line"/><g id="dialTicks"></g><g id="dialHand"><circle cx="300" cy="30" r="9" class="dial-dot"/><circle cx="300" cy="30" r="22" class="dial-halo"/></g></svg>
-          <div class="day-arts" id="dayArts"></div>
-        </div>
-        <ol class="day-list" id="dayList"></ol>
-        <div class="day-dots" id="dayDots" aria-hidden="true"></div>
-      </div>
-    </section>
-
-    <section class="stack" id="stack">
-      <header class="head">
-        <h2 class="rise">Start here.</h2>
-        <p>Four things most bags are missing.</p>
-      </header>
-      <div class="stack-list" id="stackList"></div>
-    </section>
-
-    <section class="depts" id="depts">
-      <div class="depts-pin">
-        <header class="head">
-          <h2 class="rise">Six shelves.</h2>
-          <p>Everything in the store sits on one of them.</p>
-        </header>
-        <div class="reel" id="reel"></div>
-      </div>
-    </section>
 
     <section class="find" id="find">
       <header class="head">
@@ -123,20 +99,20 @@
       </div>
     </section>
 
-    <section class="shop" id="shop">
-      <header class="head">
-        <h2 class="rise">Everything.</h2>
-        <p><span id="shopCount">28</span> products. No filler.</p>
-      </header>
-      <div class="bar">
-        <div class="chips" id="chips" role="group" aria-label="Department"></div>
-        <div class="bar-tools">
-          <label class="field"><span class="sr">Search products</span><input id="q" type="search" placeholder="Search" autocomplete="off"></label>
-          <label class="field"><span class="sr">Sort</span><select id="sort"><option value="featured">Featured</option><option value="low">Price, low to high</option><option value="high">Price, high to low</option><option value="name">Name, A to Z</option></select></label>
+    <section class="day" id="day">
+      <div class="day-pin">
+        <header class="head">
+          <h2 class="rise">A day in orbit.</h2>
+          <p>Five moments, five things that earn their place in the bag.</p>
+        </header>
+        <div class="day-clock" id="dayClock" aria-hidden="true">07:40</div>
+        <div class="day-stage">
+          <svg class="dial" viewBox="0 0 600 600" aria-hidden="true"><circle cx="300" cy="300" r="270" class="dial-line"/><g id="dialTicks"></g><g id="dialHand"><circle cx="300" cy="30" r="9" class="dial-dot"/><circle cx="300" cy="30" r="22" class="dial-halo"/></g></svg>
+          <div class="day-arts" id="dayArts"></div>
         </div>
+        <ol class="day-list" id="dayList"></ol>
+        <div class="day-dots" id="dayDots" aria-hidden="true"></div>
       </div>
-      <div class="grid" id="grid"></div>
-      <p class="empty" id="empty" hidden>Nothing matches that. <button type="button" class="linkish" id="clear">Show everything</button></p>
     </section>
 
     <section class="help" id="help">
@@ -157,7 +133,7 @@
     <path class="cord-live" id="cord" d="M-10 40 C 180 40, 160 210, 360 200 S 560 30, 760 60 S 930 220, 1100 130"/>
   </svg>
   <div class="socket" aria-hidden="true"><i></i><b id="socketLed"></b></div>
-  <p class="foot-word" id="footWord" aria-hidden="true">Perigee</p>
+  <p class="foot-word" id="footWord" aria-hidden="true">Zynk</p>
   <div class="foot-cols">
     <p class="foot-line">Power, kept close.</p>
     <nav aria-label="Shop" id="footShop"></nav>
@@ -175,6 +151,7 @@
 </dialog>
 
 <div class="buybar" id="buybar" hidden></div>
+<button class="bagbar" id="bagbar" type="button" data-open-bag><span id="bagbarText"></span><b>View bag</b></button>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <noscript><p style="padding:2rem;color:#f3f2ee;background:#050506">This store needs JavaScript to show its products.</p></noscript>
 

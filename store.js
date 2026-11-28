@@ -1,4 +1,4 @@
-// Perigee store: renders the catalogue from products.js, keeps the bag, routes between the home page and a product
+// Zynk store: renders the catalogue from products.js, keeps the bag, routes between the home page and a product
 // page, and adds the motion (GSAP + Lenis). With reduced motion on, or if GSAP is missing, the page still works plain.
 import { STORE, DEPTS, TONES, PRODUCTS, DAY, HELP, INFO } from './products.js';
 
@@ -29,7 +29,8 @@ const pic = (p, tone, small) => { if (!p.img) return art(p.art, tone); const img
 const sw = (tone) => `<i class="sw" style="background:${TONES[tone].sw}"></i>`;
 
 // ---------- bag ----------
-const KEY = 'perigee.bag';
+const KEY = 'zynk.bag';
+try { const old = localStorage.getItem('perigee.bag'); if (old && !localStorage.getItem(KEY)) localStorage.setItem(KEY, old); localStorage.removeItem('perigee.bag'); } catch { /* no storage */ }
 let bag = [];
 try {
   bag = (JSON.parse(localStorage.getItem(KEY)) || [])
@@ -61,6 +62,7 @@ function checkoutHtml() {
 function paintBag() {
   const n = bagCount();
   $('#bagCount').textContent = n;
+  $('#bagbarText').textContent = `${n} ${n === 1 ? 'item' : 'items'}, ${money(bagTotal())}`; $('#bagbar').classList.toggle('show', n > 0);
   $('#bagBtn').setAttribute('aria-label', `Bag, ${n} ${n === 1 ? 'item' : 'items'}`);
   $('#bagLines').innerHTML = bag.length ? bag.map((l, i) => {
     const p = byId[l.id];
@@ -69,6 +71,11 @@ function paintBag() {
       <div class="qty"><button type="button" data-q="${i}" data-d="-1" aria-label="One fewer ${esc(p.name)}">&minus;</button><output>${l.qty}</output><button type="button" data-q="${i}" data-d="1" aria-label="One more ${esc(p.name)}">+</button></div>
       <span>${pay} <button type="button" class="rm" data-rm="${i}">Remove</button></span></li>`;
   }).join('') : '<li class="bag-empty"><p>Your bag is empty.</p><a class="btn ghost" href="#/shop" data-close-bag><span>See everything</span></a></li>';
+  if (bag.length) {   // one or two small things that go with what is in the bag, added in one tap
+    const has = new Set(bag.map((l) => l.id)), want = bag.some((l) => ['power', 'charging'].includes(byId[l.id].dept)) ? ['braided-cable', 'short-cable', 'a-to-c-cable'] : ['braided-cable', 'cable-clips', 'phone-stand'];
+    const picks = want.filter((k) => !has.has(k)).slice(0, 2).map((k) => byId[k]);
+    if (picks.length) $('#bagLines').insertAdjacentHTML('beforeend', `<li class="bag-more"><p>Goes with it</p>${picks.map((x) => `<button type="button" data-add="${x.id}"><i>${pic(x, x.tones[0], 1)}</i><span>${esc(x.name)}<em>${money(x.price)}</em></span><b>Add</b></button>`).join('')}</li>`);
+  }
   $('#bagFoot').innerHTML = checkoutHtml();
   $('#bagFoot').hidden = !bag.length; roll($('#bag'));
   const sumEl = $('.bag-sum b'), now = bagTotal();
@@ -124,11 +131,12 @@ function toast(msg) {
 }
 
 // ---------- pieces ----------
-const card = (p) => `<article class="card" data-id="${p.id}">
-  <div class="card-top"><a class="card-stage" href="#/p/${p.id}" aria-label="${esc(p.name)}, ${money(p.price)}"><div class="card-art">${pic(p, p.tones[0], 1)}</div></a>
-  <button class="card-add" type="button" data-add="${p.id}" aria-label="Add ${esc(p.name)} to bag">+</button></div>
+// A product tile: picture, name, price, the colours as dots you can tap, and a button that adds it in one tap.
+const card = (p) => `<article class="card" data-id="${p.id}" data-tone="${p.tones[0]}">
+  <a class="card-stage" href="#/p/${p.id}" aria-label="${esc(p.name)}, ${money(p.price)}"><div class="card-art">${pic(p, p.tones[0], 1)}</div></a>
   <div class="card-info"><h3><a href="#/p/${p.id}">${esc(p.name)}</a></h3><b>${money(p.price)}</b>
-  <small>${esc(dept[p.dept].name)} ${p.tones.length > 1 ? `<span class="sws" aria-label="${p.tones.length} colours">${p.tones.map(sw).join('')}</span>` : ''}</small></div></article>`;
+  <small>${esc(dept[p.dept].name)}${p.tones.length > 1 ? `<span class="sws">${p.tones.map((t, i) => `<button type="button" class="sw${i ? '' : ' on'}" data-sw="${t}" style="background:${TONES[t].sw}" aria-label="${esc(TONES[t].name)}" aria-pressed="${!i}"></button>`).join('')}</span>` : ''}</small></div>
+  <button class="card-buy" type="button" data-add="${p.id}"><span>${p.models ? 'Choose model' : 'Add to bag'}</span></button></article>`;
 
 const PORTS = {
   c: ['USB-C', '<rect x="8" y="7" width="40" height="16" rx="8"/><path d="M18 15h20"/>', [18, 12]],
@@ -142,8 +150,6 @@ function renderHome() {
   $('#navLinks').innerHTML = DEPTS.map((d) => `<a href="#/shop/${d.id}">${esc(d.short)}</a>`).join('');
   $('#heroArt').innerHTML = pic(byId['snap-bank'], 'gunmetal').replace('loading="lazy"', 'fetchpriority="high"');
   $('#sats').innerHTML = ['braided-cable', 'four-port', 'mini-speaker'].map((id) => `<div class="sat">${pic(byId[id], byId[id].tones[0], 1)}</div>`).join('');
-  $('#heroFoot').innerHTML = PRODUCTS.filter((p) => p.featured).sort((a, b) => a.featured - b.featured).slice(0, 3)
-    .map((p) => `<a class="quick" href="#/p/${p.id}"><i>${pic(p, p.tones[0], 1)}</i><span>${esc(p.name)}</span><em>${money(p.price)}</em></a>`).join('');
   const words = [...DEPTS.map((d) => d.name), 'Chargers', 'Stands', 'Hubs', 'Earbuds'];
   $('#tape').innerHTML = [...words, ...words].map((w) => `<span>${esc(w)}</span>`).join('');
 
@@ -151,13 +157,6 @@ function renderHome() {
   $('#dayList').innerHTML = DAY.map((s) => `<li><time>${s.at}</time><h3>${esc(s.where)}</h3><p>${esc(s.say)}</p><a href="#/p/${s.id}">${esc(byId[s.id].name)}, ${money(byId[s.id].price)}</a></li>`).join('');
   $('#dayDots').innerHTML = DAY.map(() => '<i><b></b></i>').join('');
   $('#dialTicks').innerHTML = Array.from({ length: 48 }, (_, i) => `<line x1="300" y1="${i % 2 ? 36 : 30}" x2="300" y2="${i % 4 ? 42 : 52}" transform="rotate(${i * 7.5} 300 300)"/>`).join('');
-
-  $('#stackList').innerHTML = PRODUCTS.filter((p) => p.featured).sort((a, b) => a.featured - b.featured).slice(0, 4).map((p, i) => `<article class="stack-card" style="--i:${i}">
-    <a class="stack-stage" href="#/p/${p.id}" aria-label="${esc(p.name)}"><div class="stack-art">${pic(p, p.tones[0])}</div></a>
-    <div class="stack-info"><b>${esc(dept[p.dept].name)}</b><h3>${esc(p.name)}</h3><p>${esc(p.line)}</p>
-    <div class="stack-buy"><span>${money(p.price)}</span><button class="btn solid" type="button" data-add="${p.id}"><span>Add to bag</span></button><a class="btn ghost" href="#/p/${p.id}"><span>Details</span></a></div></div></article>`).join('');
-
-  $('#reel').innerHTML = DEPTS.map((d) => `<a class="shelf" href="#/shop/${d.id}"><div class="shelf-art">${pic(PRODUCTS.find((p) => p.art === d.art) || { art: d.art }, d.tone)}</div><b>${inDept(d.id).length} ${inDept(d.id).length === 1 ? 'product' : 'products'}</b><div><h3>${esc(d.name)}</h3><p>${esc(d.blurb)}</p></div></a>`).join('');
 
   $('#portDev').innerHTML = ['c', 'l', 'm'].map((k) => portBtn('dev', k)).join('');
   $('#portSrc').innerHTML = ['c', 'a'].map((k) => portBtn('src', k)).join('');
@@ -240,7 +239,7 @@ function pdpHtml(p) {
 
 function showPdp(p) {
   const el = $('#pdp'); let tone = p.tones[0], qty = 1;
-  $('#home').hidden = true; el.hidden = false; el.innerHTML = pdpHtml(p);
+  $('#home').hidden = true; document.body.classList.add('sub'); el.hidden = false; el.innerHTML = pdpHtml(p);
   document.title = `${p.name} | ${STORE.name}`; markNav(p.dept);
   el.onclick = (e) => {
     const t = e.target.closest('[data-tone]'), s = e.target.closest('[data-step]');
@@ -304,7 +303,7 @@ function wipe(fn, skip) {
 }
 function showInfo(id) {
   const [title, lines] = INFO[id], el = $('#pdp');
-  $('#home').hidden = true; el.hidden = false; document.title = `${title} | ${STORE.name}`; markNav('');
+  $('#home').hidden = true; document.body.classList.add('sub'); el.hidden = false; document.title = `${title} | ${STORE.name}`; markNav('');
   el.innerHTML = `<nav class="crumbs" aria-label="Breadcrumb"><a href="#/">Home</a><span>/</span><span>${esc(title)}</span></nav>
     <article class="info"><h1 id="pdName">${esc(title)}</h1><div class="info-body">${lines().map((l) => `<p>${esc(l)}</p>`).join('')}</div>
     <nav class="info-more" aria-label="More pages">${Object.entries(INFO).filter(([k]) => k !== id).map(([k, v]) => `<a class="chip" href="#/info/${k}">${esc(v[0])}</a>`).join('')}</nav></article>`;
@@ -315,7 +314,7 @@ function showInfo(id) {
   }, el);
 }
 let pdpOff = null;
-function leavePdp() { pdpOff?.(); pdpOff = null; pdpCtx?.revert(); pdpCtx = null; const el = $('#pdp'); el.onclick = null; el.innerHTML = ''; el.hidden = true; $('#home').hidden = false; document.title = `${STORE.name}: ${STORE.line.toLowerCase()}`; markNav(F.dept); }
+function leavePdp() { pdpOff?.(); pdpOff = null; pdpCtx?.revert(); pdpCtx = null; const el = $('#pdp'); el.onclick = null; el.innerHTML = ''; el.hidden = true; $('#home').hidden = false; document.body.classList.remove('sub'); document.title = `${STORE.name}: ${STORE.line.toLowerCase()}`; markNav(F.dept); }
 
 async function route(first) {
   if (busy) return;
@@ -437,15 +436,6 @@ function motion() {
   day.to('.dial', { rotation: 30, duration: n, transformOrigin: '50% 50%' }, 0);
   gsap.set('#dialHand', { rotation: mins[0] / 1440 * 360, svgOrigin: '300 300' });
 
-  // shelves: the row is pinned and slides sideways as you scroll down (phones too)
-  gsap.matchMedia().add('(min-width: 1px)', () => {
-    home.classList.add('reel-on');
-    const reel = $('#reel'), far = () => -(reel.scrollWidth - innerWidth);
-    const slide = gsap.to(reel, { x: far, ease: 'none', scrollTrigger: { trigger: '#depts', pin: '.depts-pin', start: 'top top', end: () => '+=' + Math.abs(far()), scrub: .6, invalidateOnRefresh: true } });
-    $$('.shelf-art').forEach((a) => gsap.fromTo(a, { xPercent: 16 }, { xPercent: -16, ease: 'none', scrollTrigger: { trigger: a.parentElement, containerAnimation: slide, start: 'left right', end: 'right left', scrub: true } }));
-    return () => { home.classList.remove('reel-on'); gsap.set(reel, { clearProps: 'all' }); };
-  });
-
   // cable finder, shop grid, help
   gsap.set('#linkLive', { drawSVG: '0% 0%' });
   gsap.from('.find-body', { y: 60, opacity: 0, duration: 1, ease: 'power3.out', scrollTrigger: { trigger: '.find-body', start: 'top 85%' } });
@@ -470,25 +460,7 @@ function motion() {
   if (MOUSE) document.addEventListener('pointermove', (e) => { const s = e.target.closest?.('.card-stage'); if (!s) return; const r = s.getBoundingClientRect(); s.style.setProperty('--mx', `${(e.clientX - r.left) / r.width * 100}%`); s.style.setProperty('--my', `${(e.clientY - r.top) / r.height * 100}%`); }, { passive: true });
   magnets(document);
 
-  // loader: the planet draws, the count runs to 100, the sheet lifts, then the hero plays
-  const count = { v: 0 }, loadNum = $('#loadNum');
-  gsap.timeline({ onComplete: () => $('#loader').remove() })
-    .from('#loader ellipse', { drawSVG: '0%', duration: 1.1, ease: 'power2.inOut' }, 0)
-    .from('#loader circle', { scale: 0, transformOrigin: '50% 50%', duration: .8, ease: 'back.out(2)' }, 0)
-    .to(count, { v: 100, duration: 1.2, ease: 'power2.inOut', onUpdate: () => { loadNum.textContent = Math.round(count.v); } }, 0)
-    .to('#loader svg, #loadNum', { yPercent: -40, opacity: 0, duration: .45, ease: 'power2.in' }, 1.25)
-    .to('#loader', { yPercent: -100, duration: .8, ease: 'power4.inOut' }, 1.4)
-    .add(() => intro.play(), 1.65);
-
-  // the statement lights up word by word as it is read
-  gsap.fromTo(SplitText.create('#sayText', { type: 'words' }).words, { opacity: .13 }, { opacity: 1, stagger: .12, ease: 'none', scrollTrigger: { trigger: '#say', start: 'top 78%', end: 'bottom 62%', scrub: .4 } });
-
-  // start here: each card sticks, and sinks back a little as the next one slides over it
-  const stack = $$('.stack-card');
-  stack.forEach((c, i) => {
-    gsap.from(c.querySelector('.stack-art'), { scale: 1.25, ease: 'none', scrollTrigger: { trigger: c, start: 'top bottom', end: 'top 30%', scrub: .5 } });
-    if (stack[i + 1]) gsap.to(c, { scale: .93, '--dim': .6, ease: 'none', scrollTrigger: { trigger: stack[i + 1], start: 'top 90%', end: 'top 20%', scrub: true } });
-  });
+  intro.play();
 
   // stars drift behind everything, a little slower than the page
   const cv = $('#stars'), cx = cv.getContext('2d'); let sw = 0, sh = 0, sd = 1, starList = [], frame = 0, shoot = null, nextShoot = 4, lastW = innerWidth;
@@ -544,14 +516,22 @@ function motion() {
 // ---------- start ----------
 renderHome(); applyFilter(false); paintBag(); finder();
 roll(document);
-if (MOTION) motion(); else { $('#foot').classList.add('live'); $('#loader').remove(); }
+if (MOTION) motion(); else $('#foot').classList.add('live');
 
 document.addEventListener('click', (e) => {
   const t = e.target;
   const a = t.closest('a[href^="#/"]');
   if (a) { if (t.closest('[data-close-bag]')) closeBag(); if (a.getAttribute('href') === (location.hash || '#/')) { e.preventDefault(); route(); } return; }
   const add = t.closest('[data-add]');
-  if (add) { const p = byId[add.dataset.add]; if (p.models) location.hash = `#/p/${p.id}`; else addToBag(p.id, p.tones[0], '', 1, add.closest('.card, .stack-card').querySelector('.card-art, .stack-art')); return; }
+  const dot = t.closest('[data-sw]');
+  if (dot) { const host = dot.closest('.card'), p = byId[host.dataset.id]; host.dataset.tone = dot.dataset.sw; $$('.sw', host).forEach((b) => { b.classList.toggle('on', b === dot); b.setAttribute('aria-pressed', String(b === dot)); }); $('.card-art', host).innerHTML = pic(p, dot.dataset.sw, 1); return; }
+  if (add) {
+    const p = byId[add.dataset.add], host = add.closest('.card');
+    if (p.models) { location.hash = `#/p/${p.id}`; return; }
+    addToBag(p.id, host?.dataset.tone || p.tones[0], '', 1, host ? $('.card-art', host) : add);
+    if (host) { const label = add.firstElementChild; add.classList.add('ok'); label.textContent = 'Added'; setTimeout(() => { add.classList.remove('ok'); label.textContent = 'Add to bag'; }, 1300); }
+    return;
+  }
   if (t.closest('#bagBtn, [data-open-bag]')) return openBag();
   if (t.closest('#bagClose')) return closeBag();
   if (t.closest('#pay')) return pay(t.closest('#pay'));

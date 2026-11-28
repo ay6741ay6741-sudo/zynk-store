@@ -4,7 +4,7 @@
 // A real photo replaces a drawing the same way:  img: 'img/pocket-bank.webp'  (square, transparent or dark background).
 
 export const STORE = {
-  name: 'Perigee',
+  name: 'Zynk',
   line: 'Power, kept close.',
   currency: 'USD',
   // Checkout. 'closed' = the bag works and saves, the button says ordering is not open yet.
