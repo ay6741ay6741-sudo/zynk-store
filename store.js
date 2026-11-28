@@ -460,7 +460,7 @@ function motion() {
   ScrollTrigger.create({ start: 0, end: 'max', onUpdate: (s) => {
     fill(s.progress); num.textContent = s.progress > .005 ? Math.round(s.progress * 100) + '%' : '';
     const hide = s.direction > 0 && s.scroll() > 240 && !dlg.open;
-    if (hide !== hidden) { hidden = hide; gsap.to(nav, { yPercent: hide ? -110 : 0, duration: .5, ease: 'power3.out', overwrite: true }); }
+    if (hide !== hidden) { hidden = hide; document.documentElement.classList.toggle('nav-off', hide); gsap.to(nav, { yPercent: hide ? -110 : 0, duration: .5, ease: 'power3.out', overwrite: true }); }
   } });
 
   if (MOUSE) document.addEventListener('pointermove', (e) => { const s = e.target.closest?.('.card-stage'); if (!s) return; const r = s.getBoundingClientRect(); s.style.setProperty('--mx', `${(e.clientX - r.left) / r.width * 100}%`); s.style.setProperty('--my', `${(e.clientY - r.top) / r.height * 100}%`); }, { passive: true });
