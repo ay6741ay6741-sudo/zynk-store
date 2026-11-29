@@ -1,6 +1,8 @@
 // Zynk store: renders the catalogue from products.js, keeps the bag, routes between the home page and a product
 // page, and adds the motion (GSAP + Lenis). With reduced motion on, or if GSAP is missing, the page still works plain.
 import { STORE, DEPTS, TONES, PRODUCTS, DAY, HELP, INFO } from './products.js';
+import { DEALS } from './deals.js';
+import * as PR from './pricing.js';   // every price on the page comes from here (the same rules the checkout uses)
 
 const ART = {};
 for (const f of ['./art-power.js', './art-carry.js']) {
@@ -28,30 +30,96 @@ const art = (key, tone) => (ART[key] || blank)({ ...(TONES[tone] || TONES.black)
 const pic = (p, tone, small) => { if (!p.img) return art(p.art, tone); const img = tone && tone !== p.tones[0] && p.tones.includes(tone) ? p.img.replace(/\.webp$/, `-${tone}.webp`) : p.img, s = img.replace(/\.webp$/, '-s.webp'); return `<img class="art ph" src="${esc(small ? s : img)}"${small ? ` srcset="${esc(s)} 1x, ${esc(img)} 2x"` : ''} width="${small ? 512 : 1024}" height="${small ? 512 : 1024}" alt="" loading="lazy" decoding="async">`; };
 const sw = (tone) => `<i class="sw" style="background:${TONES[tone].sw}"></i>`;
 
-// ---------- bag ----------
-const KEY = 'zynk.bag';
-try { const old = localStorage.getItem('perigee.bag'); if (old && !localStorage.getItem(KEY)) localStorage.setItem(KEY, old); localStorage.removeItem('perigee.bag'); } catch { /* no storage */ }
-let bag = [];
-try {
-  bag = (JSON.parse(localStorage.getItem(KEY)) || [])
-    .filter((l) => l && byId[l.id] && byId[l.id].tones.includes(l.tone))
-    .map((l) => ({ id: l.id, tone: l.tone, model: (byId[l.id].models || []).includes(l.model) ? l.model : '', qty: clamp(Math.round(Number(l.qty)) || 1, 1, 10) }));
-} catch { bag = []; }
-const save = () => { try { localStorage.setItem(KEY, JSON.stringify(bag)); } catch { /* private mode: the bag lives for this visit only */ } };
-const bagCount = () => bag.reduce((n, l) => n + l.qty, 0);
-const bagTotal = () => bag.reduce((n, l) => n + l.qty * byId[l.id].price, 0);
+// ---------- prices, deals and countdowns (all from pricing.js and deals.js; nothing here is made up) ----------
+let skew = 0;   // stays 0 for shoppers; on this PC a test can move the store's clock with zynkSkew(ms). deals.js is never touched.
+const now = () => Date.now() + skew;
+const priceOf = (id) => PR.productPrice(id, now());
+const money0 = (n) => (Number.isInteger(n) ? '$' + n : money(n));
+const left = (ms) => { const s = Math.max(0, Math.floor(ms / 1000)), d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60); return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : `${m}m ${String(s % 60).padStart(2, '0')}s`; };
+const cd = (ends) => `<time class="cd" data-ends="${ends}" datetime="${new Date(ends).toISOString()}">${left(ends - now())}</time>`;
+const reg = (n) => `<span class="reg">Regular <s>${money(n)}</s></span>`;
+// a product price that re-paints itself when a deal starts or ends: deal price + the real regular price, or the price
+const ppInner = (id, kind) => { const x = priceOf(id); return kind === 'plain' || !x.deal ? money(x.unit) : `<b>${money(x.unit)}</b>${reg(x.regular)}`; };
+const pp = (id, kind = '') => `<span class="pp" data-pp="${id}" data-k="${kind}">${ppInner(id, kind)}</span>`;
+const tagInner = (id) => { const d = priceOf(id).deal; return d ? `<span class="tag">${d.percent}% off</span>` : ''; };
+const stockLine = (id) => { const st = PR.stockOf(id); return st.out ? '<p class="stock">Sold out</p>' : st.low ? `<p class="stock">Only ${st.left} left</p>` : ''; };
+const maxQty = (id) => { const st = PR.stockOf(id); return st.left == null ? 10 : clamp(st.left, 0, 10); };
 
-function addToBag(id, tone, model, qty, from) {
-  const line = bag.find((l) => l.id === id && l.tone === tone && l.model === model);
-  if (line) line.qty = clamp(line.qty + qty, 1, 10); else bag.push({ id, tone, model, qty: clamp(qty, 1, 10) });
-  save(); paintBag(); fly(from, byId[id], tone); toast(`${byId[id].name} is in your bag`);
+// countdowns tick about once a second, only while on screen and the tab is visible; at a real end time the page re-prices
+const onScreen = new Set();
+const io = new IntersectionObserver((es) => es.forEach((e) => (e.isIntersecting ? onScreen.add(e.target) : onScreen.delete(e.target))));
+const watch = (root = document) => $$('time.cd', root).forEach((el) => io.observe(el));
+let nextAt = PR.nextChange(now());
+function tick() {
+  if (document.hidden) return;
+  if (now() >= nextAt) { reprice(); return; }
+  for (const el of onScreen) { if (!el.isConnected) { onScreen.delete(el); io.unobserve(el); continue; } el.textContent = left(Number(el.dataset.ends) - now()); }
+}
+setInterval(tick, 1000);
+document.addEventListener('visibilitychange', tick);
+function reprice() {
+  nextAt = PR.nextChange(now());
+  paintAnn(); paintBag();
+  $$('[data-pp]').forEach((el) => { el.innerHTML = ppInner(el.dataset.pp, el.dataset.k); });
+  $$('[data-tag]').forEach((el) => { el.innerHTML = tagInner(el.dataset.tag); });
+  if (view === 'pdp' && page.kind === 'deals') { pdpCtx?.revert(); pdpCtx = null; $('#pdp').innerHTML = dealsHtml(); roll($('#pdp')); }
+  if (view === 'pdp' && page.kind === 'p' && $('#pdPrice')) { $('#pdPrice').innerHTML = pdPriceHtml(byId[page.arg]); $('#pdSave').outerHTML = saveWithHtml(byId[page.arg]); roll($('#pdp')); }
+  watch();
+}
+if (/^(127\.0\.0\.1|localhost)$/.test(location.hostname)) window.zynkSkew = (ms) => { skew = Number(ms) || 0; reprice(); return new Date(now()).toISOString(); };
+
+// the strip above the menu: free shipping, the public code, and today's deal with its real end time
+function paintAnn() {
+  const sh = DEALS.shipping || {}, t = now(), d = PR.todaysDeal(t), code = PR.publicCodes(t)[0], bits = [];
+  if (sh.flat === 0) bits.push('<a href="#/deals">Free shipping on every order</a>'); else if (sh.freeOver != null) bits.push(`<a href="#/deals">Free shipping over ${money0(sh.freeOver)}</a>`);
+  if (code) bits.push(`<a class="ann-code" href="#/deals">Code ${esc(code.public)}: ${esc(code.label)}</a>`);
+  if (d) bits.push(`<a href="#/deals">Today's deal ends in ${cd(d.ends)}</a>`);
+  $('#ann').innerHTML = bits.join('');
 }
 
-function checkoutHtml() {
+// ---------- bag ----------
+// saved as { lines, code }: lines are { id, tone, model, qty } or { bundle, qty }; code is the text the shopper applied
+const KEY = 'zynk.bag';
+try { const old = localStorage.getItem('perigee.bag'); if (old && !localStorage.getItem(KEY)) localStorage.setItem(KEY, old); localStorage.removeItem('perigee.bag'); } catch { /* no storage */ }
+let bag = [], bagCode = '', codeMsg = '', priced = null;
+try {
+  const raw = JSON.parse(localStorage.getItem(KEY));
+  bagCode = typeof raw?.code === 'string' ? raw.code.slice(0, 40) : '';
+  bag = (Array.isArray(raw) ? raw : raw?.lines || []).map((l) => {
+    const qty = clamp(Math.round(Number(l?.qty)) || 1, 1, 10);
+    if (l?.bundle != null) return PR.bundleInfo(l.bundle) ? { bundle: l.bundle, qty } : null;
+    return l && byId[l.id] && byId[l.id].tones.includes(l.tone) ? { id: l.id, tone: l.tone, model: (byId[l.id].models || []).includes(l.model) ? l.model : '', qty } : null;
+  }).filter(Boolean);
+} catch { bag = []; }
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ lines: bag, code: bagCode })); } catch { /* private mode: the bag lives for this visit only */ } };
+const bagCount = () => bag.reduce((n, l) => n + l.qty, 0);
+
+function addToBag(id, tone, model, qty, from) {
+  const max = maxQty(id);
+  if (!max) { toast(`${byId[id].name} is sold out`); return; }
+  const line = bag.find((l) => l.id === id && l.tone === tone && l.model === model);
+  if (line) line.qty = clamp(line.qty + qty, 1, max); else bag.push({ id, tone, model, qty: clamp(qty, 1, max) });
+  save(); paintBag(); fly(from, byId[id], tone); toast(`${byId[id].name} is in your bag`);
+}
+function addBundle(id, from) {
+  const b = PR.bundleInfo(id);
+  if (!b || b.soldOut) { toast(`${b ? b.name : 'That bundle'} is sold out`); return; }
+  const line = bag.find((l) => l.bundle === id);
+  if (line) line.qty = clamp(line.qty + 1, 1, 10); else bag.push({ bundle: id, qty: 1 });
+  save(); paintBag(); fly(from, byId[b.items[0]], byId[b.items[0]].tones[0]); toast(`${b.name} is in your bag`);
+}
+
+function checkoutHtml(r) {
   if (!bag.length) return '';
-  const sum = `<p class="bag-sum"><span>Subtotal</span><b>${money(bagTotal())}</b></p>`;
+  const fo = r.freeOver, ship = DEALS.shipping?.flat === 0 ? '<p class="ship-line">Free shipping on every order</p>'
+    : r.toFree ? `<p class="ship-line">Add ${money(r.toFree)} more for free shipping<i style="--p:${clamp(r.subtotal / fo, 0, 1).toFixed(3)}"></i></p>`
+    : fo != null && r.items ? '<p class="ship-line done">Free shipping on this order<i style="--p:1"></i></p>' : '';
+  const sum = `${ship}<div class="bag-sums">${r.saved > 0 ? `<p class="bag-save"><span>You save</span><b>${money(r.saved)}</b></p>` : ''}<p><span>Subtotal</span><b>${money(r.subtotal)}</b></p><p><span>Shipping</span><b>${r.items ? (r.shipping ? money(r.shipping) : 'Free') : money(0)}</b></p></div><p class="bag-sum"><span>Total</span><b>${money(r.total)}</b></p>`;
+  if (r.blocked.length) return `${sum}<button class="btn solid wide" type="button" disabled><span>Remove the sold-out item first</span></button>`;
   if (STORE.checkout === 'email' && STORE.email) {
-    const body = bag.map((l) => `${l.qty} x ${byId[l.id].name} (${TONES[l.tone].name}${l.model ? ', ' + l.model : ''}) ${money(byId[l.id].price * l.qty)}`).join('\n') + `\n\nSubtotal: ${money(bagTotal())}\n\nDeliver to:\n`;
+    const body = r.lines.map((l) => `${l.qty} x ${l.name}${l.kind === 'bundle' ? ' (bundle)' : l.detail ? ` (${l.detail})` : ''}${l.label ? `, ${l.label}` : ''}: ${money(l.kind === 'product' && !l.deal ? PR.r2(l.regular * l.qty) : l.total)}`).join('\n')
+      + (r.savings.length ? '\n\nSavings:\n' + r.savings.map((x) => `${x.label}: -${money(x.amount)}`).join('\n') : '')
+      + `\n\nSubtotal: ${money(r.subtotal)}\nShipping: ${r.shipping ? money(r.shipping) : 'Free'}\nTotal: ${money(r.total)}${r.code?.ok ? `\nCode: ${r.code.text}` : ''}\n\nDeliver to:\n`;
     return `${sum}<a class="btn solid wide" href="mailto:${encodeURIComponent(STORE.email)}?subject=${encodeURIComponent('Order from ' + STORE.name)}&body=${encodeURIComponent(body)}"><span>Send order by email</span></a><p class="bag-note">This opens your mail app with the order written out. We reply with payment and delivery details. Nothing is charged here.</p>`;
   }
   if (STORE.checkout === 'stripe') return `${sum}<button class="btn solid wide" type="button" id="pay"><span>Checkout</span></button><p class="bag-note">You pay on Stripe's secure page. Card details never touch this site.</p>`;
@@ -59,34 +127,66 @@ function checkoutHtml() {
   return `${sum}<button class="btn solid wide" type="button" disabled><span>Ordering opens soon</span></button><p class="bag-note">Your bag is saved on this device. Nothing is charged.</p>`;
 }
 
-function paintBag() {
-  const n = bagCount();
-  $('#bagCount').textContent = n;
-  $('#bagbarText').textContent = `${n} ${n === 1 ? 'item' : 'items'}, ${money(bagTotal())}`; $('#bagbar').classList.toggle('show', n > 0);
-  $('#bagBtn').setAttribute('aria-label', `Bag, ${n} ${n === 1 ? 'item' : 'items'}`);
-  $('#bagLines').innerHTML = bag.length ? bag.map((l, i) => {
-    const p = byId[l.id];
-    const pay = STORE.checkout === 'links' && p.pay ? `<a class="rm" href="${esc(p.pay)}" target="_blank" rel="noopener">Pay</a>` : '';
-    return `<li><i>${pic(p, l.tone, 1)}</i><h3><a href="#/p/${p.id}">${esc(p.name)}</a><small>${esc(TONES[l.tone].name)}${l.model ? ', ' + esc(l.model) : ''}</small></h3><b>${money(p.price * l.qty)}</b>
-      <div class="qty"><button type="button" data-q="${i}" data-d="-1" aria-label="One fewer ${esc(p.name)}">&minus;</button><output>${l.qty}</output><button type="button" data-q="${i}" data-d="1" aria-label="One more ${esc(p.name)}">+</button></div>
-      <span>${pay} <button type="button" class="rm" data-rm="${i}">Remove</button></span></li>`;
-  }).join('') : '<li class="bag-empty"><p>Your bag is empty.</p><a class="btn ghost" href="#/shop" data-close-bag><span>See everything</span></a></li>';
-  if (bag.length) {   // one or two small things that go with what is in the bag, added in one tap
-    const has = new Set(bag.map((l) => l.id)), want = bag.some((l) => ['power', 'charging'].includes(byId[l.id].dept)) ? ['braided-cable', 'short-cable', 'a-to-c-cable'] : ['braided-cable', 'cable-clips', 'phone-stand'];
-    const picks = want.filter((k) => !has.has(k)).slice(0, 2).map((k) => byId[k]);
-    if (picks.length) $('#bagLines').insertAdjacentHTML('beforeend', `<li class="bag-more"><p>Goes with it</p>${picks.map((x) => `<button type="button" data-add="${x.id}"><i>${pic(x, x.tones[0], 1)}</i><span>${esc(x.name)}<em>${money(x.price)}</em></span><b>Add</b></button>`).join('')}</li>`);
+const qtyHtml = (i, name, qty) => `<div class="qty"><button type="button" data-q="${i}" data-d="-1" aria-label="One fewer ${esc(name)}">&minus;</button><output>${qty}</output><button type="button" data-q="${i}" data-d="1" aria-label="One more ${esc(name)}">+</button></div>`;
+function lineHtml(l, i) {
+  const rm = `<button type="button" class="rm" data-rm="${i}">Remove</button>`;
+  if (l.kind === 'bundle') {
+    return `<li><i class="trio">${l.items.map((id) => pic(byId[id], byId[id].tones[0], 1)).join('')}</i><h3><a href="#/deals/${l.bundle}">${esc(l.name)}</a><small>${l.items.map((id) => esc(byId[id].name)).join(', ')}</small><em class="lab">${l.soldOut ? 'Sold out. Remove it to check out.' : 'Bundle'}</em></h3>
+      <b class="lp">${money(PR.r2(l.unit * l.qty))}${reg(PR.r2(l.regular * l.qty))}</b>${qtyHtml(i, l.name, l.qty)}<span>${rm}</span></li>`;
   }
-  $('#bagFoot').innerHTML = checkoutHtml();
+  const p = byId[l.id], pay = STORE.checkout === 'links' && p.pay ? `<a class="rm" href="${esc(p.pay)}" target="_blank" rel="noopener">Pay</a>` : '';
+  const lab = l.soldOut ? 'Sold out. Remove it to check out.' : l.deal ? `${l.deal.label}, ${l.deal.percent}% off` : l.comboQty ? `${l.comboQty < l.qty ? `${l.comboQty} of ${l.qty} ` : ''}${l.label.replace(/^In /, 'in ')}, saving below` : '';
+  return `<li><i>${pic(p, l.tone, 1)}</i><h3><a href="#/p/${p.id}">${esc(p.name)}</a><small>${esc(l.detail)}</small>${lab ? `<em class="lab">${esc(lab.charAt(0).toUpperCase() + lab.slice(1))}</em>` : ''}</h3>
+    <b class="lp">${l.deal ? `${money(l.total)}${reg(PR.r2(l.regular * l.qty))}` : money(PR.r2(l.regular * l.qty))}</b>${qtyHtml(i, p.name, l.qty)}<span>${pay} ${rm}</span></li>`;
+}
+function codeHtml(r) {
+  const c = r.code;
+  const form = bagCode
+    ? `<div class="code-on"><span>Code <b>${esc(bagCode)}</b>${c?.ok ? `: ${esc(c.label)}` : ''}</span><button type="button" class="rm" data-code-rm>Remove</button></div>`
+    : `<form class="code-form" id="codeForm"><label class="sr" for="codeIn">Discount code</label><input id="codeIn" name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="40" placeholder="Discount code"><button class="btn ghost" type="submit"><span>Apply</span></button></form>`;
+  const msg = bagCode ? (c && !c.ok ? c.reason : '') : codeMsg;
+  return `${form}<p class="code-msg" role="status">${esc(msg || '')}</p>`;
+}
+
+let paintN = 0;
+async function paintBag() {
+  const n = ++paintN, r = await PR.priceBag(bag, { code: bagCode, now: now() });
+  if (n !== paintN) return;   // a newer paint has started
+  priced = r;
+  const c = bagCount();
+  $('#bagCount').textContent = c;
+  $('#bagbarText').textContent = `${c} ${c === 1 ? 'item' : 'items'}, ${money(r.subtotal)}`; $('#bagbar').classList.toggle('show', c > 0);
+  $('#bagBtn').setAttribute('aria-label', `Bag, ${c} ${c === 1 ? 'item' : 'items'}`);
+  const typing = document.activeElement?.id === 'codeIn' ? $('#codeIn').value : null;
+  $('#bagLines').innerHTML = bag.length ? r.lines.map(lineHtml).join('')
+    + `<li class="bag-deals">${r.savings.length ? `<dl class="saves">${r.savings.map((x) => `<div><dt>${esc(x.label)}</dt><dd>&minus;${money(x.amount)}</dd></div>`).join('')}</dl>` : ''}${codeHtml(r)}</li>`
+    : '<li class="bag-empty"><p>Your bag is empty.</p><a class="btn ghost" href="#/shop" data-close-bag><span>See everything</span></a></li>';
+  if (typing != null) { const inp = $('#codeIn'); if (inp) { inp.value = typing; inp.focus(); } }
+  if (bag.length) {   // one or two small things that go with what is in the bag, added in one tap
+    const has = new Set(bag.map((l) => l.id)), want = bag.some((l) => ['power', 'charging'].includes(byId[l.id]?.dept)) ? ['braided-cable', 'short-cable', 'a-to-c-cable'] : ['braided-cable', 'cable-clips', 'phone-stand'];
+    const picks = want.filter((k) => !has.has(k) && maxQty(k)).slice(0, 2).map((k) => byId[k]);
+    if (picks.length) $('#bagLines').insertAdjacentHTML('beforeend', `<li class="bag-more"><p>Goes with it</p>${picks.map((x) => `<button type="button" data-add="${x.id}"><i>${pic(x, x.tones[0], 1)}</i><span>${esc(x.name)}<em>${pp(x.id, 'plain')}</em></span><b>Add</b></button>`).join('')}</li>`);
+  }
+  $('#bagFoot').innerHTML = checkoutHtml(r);
   $('#bagFoot').hidden = !bag.length; roll($('#bag'));
-  const sumEl = $('.bag-sum b'), now = bagTotal();
-  if (MOTION && sumEl && dlg.open && shownTotal !== now) { const o = { v: shownTotal }; gsap.to(o, { v: now, duration: .5, ease: 'power2.out', onUpdate: () => { sumEl.textContent = money(o.v); } }); }
-  shownTotal = now;
+  const sumEl = $('.bag-sum b'), total = r.total;
+  if (MOTION && sumEl && dlg.open && shownTotal !== total) { const o = { v: shownTotal }; gsap.to(o, { v: total, duration: .5, ease: 'power2.out', onUpdate: () => { sumEl.textContent = money(o.v); } }); }
+  shownTotal = total;
+}
+
+async function applyCode(text) {
+  const t = String(text || '').trim().toUpperCase();
+  if (!t) { codeMsg = 'Type a code first.'; return paintBag(); }
+  const r = await PR.checkCode(t, now());
+  if (r.reason) { codeMsg = r.reason; return paintBag(); }
+  bagCode = t; codeMsg = ''; save(); await paintBag();
+  if (priced?.code?.ok) toast(`Code ${t} is on`);
 }
 
 async function pay(btn) {
   btn.disabled = true; btn.firstElementChild.textContent = btn.firstElementChild.dataset.t = 'Opening the payment page';
   try {
-    const res = await fetch('/api/checkout', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ lines: bag }) }), data = await res.json();
+    const res = await fetch('/api/checkout', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ lines: bag, code: bagCode }) }), data = await res.json();
     if (!res.ok || !data.url) throw new Error(data.error || 'The payment page could not be opened.');
     location.href = data.url;
   } catch (e) { btn.disabled = false; btn.firstElementChild.textContent = btn.firstElementChild.dataset.t = 'Checkout'; toast(e.message.length < 90 ? e.message : 'The payment page could not be opened.'); }
@@ -132,11 +232,12 @@ function toast(msg) {
 
 // ---------- pieces ----------
 // A product tile: picture, name, price, the colours as dots you can tap, and a button that adds it in one tap.
-const card = (p) => `<article class="card" data-id="${p.id}" data-tone="${p.tones[0]}">
-  <a class="card-stage" href="#/p/${p.id}" aria-label="${esc(p.name)}, ${money(p.price)}"><div class="card-art">${pic(p, p.tones[0], 1)}</div></a>
-  <div class="card-info"><h3><a href="#/p/${p.id}">${esc(p.name)}</a></h3><b>${money(p.price)}</b>
-  <small>${esc(dept[p.dept].name)}${p.tones.length > 1 ? `<span class="sws">${p.tones.map((t, i) => `<button type="button" class="sw${i ? '' : ' on'}" data-sw="${t}" style="background:${TONES[t].sw}" aria-label="${esc(TONES[t].name)}" aria-pressed="${!i}"></button>`).join('')}</span>` : ''}</small></div>
-  <button class="card-buy" type="button" data-add="${p.id}"><span>${p.models ? 'Choose model' : 'Add to bag'}</span></button></article>`;
+// A deal shows its percent on the picture and the real regular price under the deal price; stock words only from deals.js.
+const card = (p) => { const out = PR.stockOf(p.id).out; return `<article class="card" data-id="${p.id}" data-tone="${p.tones[0]}">
+  <a class="card-stage" href="#/p/${p.id}" aria-label="${esc(p.name)}"><div class="card-art">${pic(p, p.tones[0], 1)}</div><span class="tags" data-tag="${p.id}">${tagInner(p.id)}</span></a>
+  <div class="card-info"><h3><a href="#/p/${p.id}">${esc(p.name)}</a></h3>${pp(p.id)}
+  <small>${esc(dept[p.dept].name)}${p.tones.length > 1 ? `<span class="sws">${p.tones.map((t, i) => `<button type="button" class="sw${i ? '' : ' on'}" data-sw="${t}" style="background:${TONES[t].sw}" aria-label="${esc(TONES[t].name)}" aria-pressed="${!i}"></button>`).join('')}</span>` : ''}</small>${stockLine(p.id)}</div>
+  <button class="card-buy" type="button" data-add="${p.id}"${out ? ' disabled' : ''}><span>${out ? 'Sold out' : p.models ? 'Choose model' : 'Add to bag'}</span></button></article>`; };
 
 const PORTS = {
   c: ['USB-C', '<rect x="8" y="7" width="40" height="16" rx="8"/><path d="M18 15h20"/>', [18, 12]],
@@ -147,14 +248,15 @@ const PORTS = {
 const portBtn = (side, k) => `<button class="port" type="button" data-port="${side}:${k}" aria-pressed="false"><svg viewBox="0 0 56 30" aria-hidden="true">${PORTS[k][1]}</svg>${PORTS[k][0]}</button>`;
 
 function renderHome() {
-  $('#navLinks').innerHTML = DEPTS.slice(0, 7).map((d) => `<a href="#/shop/${d.id}">${esc(d.short)}</a>`).join('');
+  $('#navLinks').innerHTML = '<a href="#/deals">Deals</a>' + DEPTS.slice(0, 6).map((d) => `<a href="#/shop/${d.id}">${esc(d.short)}</a>`).join('');
+  paintAnn();
   $('#heroArt').innerHTML = pic(byId['snap-bank'], 'gunmetal').replace('loading="lazy"', 'fetchpriority="high"');
   $('#sats').innerHTML = ['braided-cable', 'four-port', 'mini-speaker'].map((id) => `<div class="sat">${pic(byId[id], byId[id].tones[0], 1)}</div>`).join('');
   const words = [...DEPTS.map((d) => d.name), 'Chargers', 'Stands', 'Hubs', 'Earbuds'];
   $('#tape').innerHTML = [...words, ...words].map((w) => `<span>${esc(w)}</span>`).join('');
 
   $('#dayArts').innerHTML = DAY.map((s) => `<a class="day-art" href="#/p/${s.id}" tabindex="-1" aria-hidden="true">${pic(byId[s.id], byId[s.id].tones[0])}</a>`).join('');
-  $('#dayList').innerHTML = DAY.map((s) => `<li><time>${s.at}</time><h3>${esc(s.where)}</h3><p>${esc(s.say)}</p><a href="#/p/${s.id}">${esc(byId[s.id].name)}, ${money(byId[s.id].price)}</a></li>`).join('');
+  $('#dayList').innerHTML = DAY.map((s) => `<li><time>${s.at}</time><h3>${esc(s.where)}</h3><p>${esc(s.say)}</p><a href="#/p/${s.id}">${esc(byId[s.id].name)}, ${pp(s.id, 'plain')}</a></li>`).join('');
   $('#dayDots').innerHTML = DAY.map(() => '<i><b></b></i>').join('');
   $('#dialTicks').innerHTML = Array.from({ length: 48 }, (_, i) => `<line x1="300" y1="${i % 2 ? 36 : 30}" x2="300" y2="${i % 4 ? 42 : 52}" transform="rotate(${i * 7.5} 300 300)"/>`).join('');
 
@@ -182,18 +284,18 @@ function finder() {
   if (!ok) { out.innerHTML = `<h3>We do not stock a ${PORTS[pick.dev][0]} cable yet.</h3><p class="muted">Every cable here ends in USB-C on the device side.</p>`; }
   else {
     const ids = pick.src === 'c' ? ['braided-cable', 'short-cable'] : ['a-to-c-cable'];
-    out.innerHTML = `<h3>${pick.src === 'c' ? 'USB-C to USB-C.' : 'USB-A to USB-C.'}</h3>` + ids.map((id) => `<a class="find-hit" href="#/p/${id}"><i>${pic(byId[id], byId[id].tones[0], 1)}</i><span><b>${esc(byId[id].name)}</b><em>${money(byId[id].price)}</em></span></a>`).join('');
+    out.innerHTML = `<h3>${pick.src === 'c' ? 'USB-C to USB-C.' : 'USB-A to USB-C.'}</h3>` + ids.map((id) => `<a class="find-hit" href="#/p/${id}"><i>${pic(byId[id], byId[id].tones[0], 1)}</i><span><b>${esc(byId[id].name)}</b><em>${pp(id, 'plain')}</em></span></a>`).join('');
   }
   if (MOTION) gsap.from(out.children, { y: 18, opacity: 0, duration: .5, stagger: .08, ease: 'power3.out' });
 }
 
-const markNav = (id) => $$('#navLinks a').forEach((a) => a.getAttribute('href') === `#/shop/${id}` ? a.setAttribute('aria-current', 'true') : a.removeAttribute('aria-current'));
+const markNav = (id) => $$('#navLinks a, .deals-tool').forEach((a) => a.getAttribute('href') === (id === 'deals' ? '#/deals' : `#/shop/${id}`) ? a.setAttribute('aria-current', 'true') : a.removeAttribute('aria-current'));
 
 // ---------- grid: filter, sort, search ----------
 const F = { dept: 'all', q: '', sort: 'featured' };
 function applyFilter(animate) {
   const grid = $('#grid'), cards = $$('.card', grid), q = F.q.trim().toLowerCase();
-  const rank = { featured: (a, b) => (a.featured || 99) - (b.featured || 99) || PRODUCTS.indexOf(a) - PRODUCTS.indexOf(b), low: (a, b) => a.price - b.price, high: (a, b) => b.price - a.price, name: (a, b) => a.name.localeCompare(b.name) }[F.sort];
+  const rank = { featured: (a, b) => (a.featured || 99) - (b.featured || 99) || PRODUCTS.indexOf(a) - PRODUCTS.indexOf(b), low: (a, b) => priceOf(a.id).unit - priceOf(b.id).unit, high: (a, b) => priceOf(b.id).unit - priceOf(a.id).unit, name: (a, b) => a.name.localeCompare(b.name) }[F.sort];
   const order = [...PRODUCTS].sort(rank);
   const show = (p) => (F.dept === 'all' || p.dept === F.dept) && (!q || `${p.name} ${dept[p.dept].name}`.toLowerCase().includes(q));
   const state = animate && MOTION && window.Flip && cards.length <= 80 ? Flip.getState(cards) : null;   // a re-flow animation of hundreds of tiles would stutter
@@ -217,8 +319,21 @@ function applyFilter(animate) {
 
 // ---------- product page ----------
 let pdpCtx = null;
+function pdPriceHtml(p) {
+  const x = priceOf(p.id);
+  return `<p class="pd-price">${x.deal ? `<b>${money(x.unit)}</b>${reg(x.regular)}<span class="tag">${x.deal.percent}% off</span>` : money(x.unit)}</p>
+    ${x.deal ? `<p class="pd-deal">${esc(x.deal.label)}, ends in ${cd(x.deal.ends)}</p>` : ''}${stockLine(p.id)}`;
+}
+// the bundles and mix-and-match combos this product is part of, with what they save
+function saveWithHtml(p) {
+  const bs = PR.bundlesWith(p.id), cs = PR.combosWith(p.id), onDeal = !!priceOf(p.id).deal;
+  if (!bs.length && !cs.length) return '<div id="pdSave"></div>';
+  return `<div class="pd-save" id="pdSave"><b>Save with it</b>${bs.map((b) => `<div class="save-row"><span><strong>${esc(b.name)}</strong>${b.items.map((i) => esc(byId[i].name)).join(', ')}<em>${money(b.price)} ${reg(b.regular)} <span class="tag">Save ${money(b.save)}</span></em></span>
+    <button class="btn ghost" type="button" data-bundle="${b.id}"${b.soldOut ? ' disabled' : ''}><span>${b.soldOut ? 'Sold out' : 'Add bundle'}</span></button></div>`).join('')}
+    ${cs.map((c) => `<a class="save-row" href="#/deals/${c.id}"><span><strong>${esc(c.name)} for ${money(c.price)}</strong>${onDeal ? 'This one is on a deal right now, so it does not count toward the group until the deal ends.' : `Put ${c.count} from this group in the bag, this one included, and the price drops by itself.`}</span><b class="linkish">See the group</b></a>`).join('')}</div>`;
+}
 function pdpHtml(p) {
-  const d = dept[p.dept], more = inDept(p.dept).filter((x) => x.id !== p.id).slice(0, 4);
+  const d = dept[p.dept], more = inDept(p.dept).filter((x) => x.id !== p.id).slice(0, 4), out = PR.stockOf(p.id).out;
   const others = more.length ? more : PRODUCTS.filter((x) => x.featured && x.id !== p.id).slice(0, 4);
   const notes = [STORE.shippingNote, STORE.returnsNote].filter(Boolean).map((n) => `<span>${esc(n)}</span>`).join('');
   return `<nav class="crumbs" aria-label="Breadcrumb"><a href="#/shop">Shop</a><span>/</span><a href="#/shop/${d.id}">${esc(d.name)}</a><span>/</span><span>${esc(p.name)}</span></nav>
@@ -227,13 +342,14 @@ function pdpHtml(p) {
     <div class="pd-info">
       <a class="pd-dept" href="#/shop/${d.id}">${esc(d.name)}</a>
       <h1 id="pdName">${esc(p.name)}</h1>
-      <p class="pd-price">${money(p.price)}</p>
+      <div id="pdPrice" class="pd-pricebox">${pdPriceHtml(p)}</div>
       <p class="pd-line">${esc(p.line)}</p>
       <div class="pd-opt"><span>Colour: <b id="toneName">${esc(TONES[p.tones[0]].name)}</b></span>${p.tones.length > 1 ? `<div class="tones">${p.tones.map((t, i) => `<button class="tone" type="button" data-tone="${t}" aria-pressed="${!i}" aria-label="${esc(TONES[t].name)}"><i style="background:${TONES[t].sw}"></i></button>`).join('')}</div>` : ''}</div>
       ${p.models ? `<label class="pd-opt field"><span>Phone model</span><select id="pdModel"><option value="">Choose your model</option>${p.models.map((m) => `<option>${esc(m)}</option>`).join('')}</select></label>` : ''}
       <div class="pd-buy"><div class="qty"><button type="button" data-step="-1" aria-label="One fewer">&minus;</button><output id="pdQty">1</output><button type="button" data-step="1" aria-label="One more">+</button></div>
-        <button class="btn solid wide magnet" type="button" id="pdAdd"><span>Add to bag</span></button></div>
+        <button class="btn solid wide magnet" type="button" id="pdAdd"${out ? ' disabled' : ''}><span>${out ? 'Sold out' : 'Add to bag'}</span></button></div>
       ${STORE.checkout === 'links' && p.pay ? `<a class="btn ghost wide" href="${esc(p.pay)}" target="_blank" rel="noopener"><span>Buy now</span></a>` : ''}
+      ${saveWithHtml(p)}
       ${notes ? `<p class="pd-notes">${notes}</p>` : ''}
       <ul class="pd-good">${p.good.map((g) => `<li>${esc(g)}</li>`).join('')}</ul>
       <div class="pd-check"><b>Before you buy</b><p>${esc(p.check)}</p></div>
@@ -254,7 +370,7 @@ function showPdp(p) {
       const box = $('#pdArt'), swap = () => { box.innerHTML = pic(p, tone); };
       if (MOTION) gsap.timeline().to(box, { scale: .86, opacity: 0, rotation: -6, duration: .22, ease: 'power2.in' }).add(swap).to(box, { scale: 1, opacity: 1, rotation: 0, duration: .6, ease: 'expo.out' }); else swap();
     }
-    if (s) { qty = clamp(qty + Number(s.dataset.step), 1, 10); $('#pdQty').textContent = qty; }
+    if (s) { qty = clamp(qty + Number(s.dataset.step), 1, Math.max(1, maxQty(p.id))); $('#pdQty').textContent = qty; }
     if (e.target.closest('#pdAdd')) {
       const model = $('#pdModel');
       if (model && !model.value) { toast('Pick your phone model first'); model.focus(); return; }
@@ -262,7 +378,7 @@ function showPdp(p) {
     }
   };
   const bar = $('#buybar');
-  bar.innerHTML = `<span><b>${esc(p.name)}</b><em>${money(p.price)}</em></span><button class="btn solid" type="button"><span>Add to bag</span></button>`;
+  bar.innerHTML = `<span><b>${esc(p.name)}</b><em>${pp(p.id, 'plain')}</em></span><button class="btn solid" type="button"${PR.stockOf(p.id).out ? ' disabled' : ''}><span>${PR.stockOf(p.id).out ? 'Sold out' : 'Add to bag'}</span></button>`;
   bar.hidden = false; bar.onclick = (e) => { if (e.target.closest('button')) $('#pdAdd').click(); };
   const seen = new IntersectionObserver(([e]) => bar.classList.toggle('show', !e.isIntersecting && e.boundingClientRect.top < 0));
   seen.observe($('#pdAdd')); pdpOff = () => { seen.disconnect(); bar.classList.remove('show'); bar.hidden = true; bar.onclick = null; };
@@ -319,6 +435,54 @@ function showInfo(id) {
     gsap.timeline({ delay: .2 }).from(split.lines, { yPercent: 110, duration: .9, ease: 'expo.out' }).from('.info-body p, .info-more a', { y: 22, opacity: 0, duration: .7, stagger: .07, ease: 'power3.out', clearProps: 'transform,opacity' }, .15);
   }, el);
 }
+// ---------- deals page: every price and end time comes from pricing.js + deals.js ----------
+function bundleHtml(id) {
+  const b = PR.bundleInfo(id);
+  return `<article class="bundle" id="deal-${b.id}"><div class="bundle-pics">${b.items.map((i) => `<a href="#/p/${i}" aria-label="${esc(byId[i].name)}">${pic(byId[i], byId[i].tones[0], 1)}</a>`).join('')}</div>
+    <h3>${esc(b.name)}</h3>${b.note ? `<p class="muted">${esc(b.note)}</p>` : ''}
+    <ul class="bundle-items">${b.items.map((i) => `<li><a href="#/p/${i}">${esc(byId[i].name)}</a><span>${money(PR.regularPrice(i))}</span></li>`).join('')}</ul>
+    <p class="bundle-price"><b>${money(b.price)}</b>${reg(b.regular)}<span class="tag">Save ${money(b.save)}</span></p>
+    <button class="btn solid wide" type="button" data-bundle="${b.id}"${b.soldOut ? ' disabled' : ''}><span>${b.soldOut ? 'Sold out' : 'Add bundle'}</span></button></article>`;
+}
+function comboHtml(c) {
+  const regs = c.pool.map((i) => PR.regularPrice(i)).sort((a, b) => a - b), cheap = regs.slice(0, c.count).reduce((n, x) => n + x, 0);
+  return `<article class="combo" id="deal-${c.id}"><div class="combo-head"><h3>${esc(c.name)} for ${money(c.price)}</h3>
+    <p class="muted">Put any ${c.count} of these in your bag and those ${c.count} cost ${money(c.price)} together; the price drops by itself. With more, the most expensive are grouped first. Items on a deal today are not counted.${c.price >= cheap ? ` If the ${c.count} you pick cost less than that at their regular price, you pay the regular price.` : ''}</p></div>
+    <div class="combo-pool">${c.pool.map((i) => { const p = byId[i], out = PR.stockOf(i).out; return `<div class="mini"><a href="#/p/${i}"><i>${pic(p, p.tones[0], 1)}</i><span>${esc(p.name)}<em>${pp(i)}</em></span></a><button class="mini-add" type="button" data-add="${i}"${out ? ' disabled' : ''}>${out ? 'Sold out' : p.models ? 'Choose' : 'Add'}</button></div>`; }).join('')}</div></article>`;
+}
+function dealsHtml() {
+  const t = now(), d = PR.todaysDeal(t), w = PR.weeksDeals(t), sales = PR.activeSales(t), codes = PR.publicCodes(t);
+  const dp = d && byId[d.id], dx = d && priceOf(d.id), out = d && PR.stockOf(d.id).out;
+  const sec = (id, title, sub, body) => `<section class="dsec" id="deal-${id}"><div class="dsec-head"><h2>${title}</h2>${sub ? `<p>${sub}</p>` : ''}</div>${body}</section>`;
+  return `<nav class="crumbs" aria-label="Breadcrumb"><a href="#/">Home</a><span>/</span><span>Deals</span></nav>
+  <header class="deals-head"><h1 id="pdName">Deals</h1><p>Each deal ends at the time shown, and then the price goes back to regular. A struck-through price is the product's regular price.</p></header>
+  ${d ? `<section class="today" aria-labelledby="todayH"><a class="today-stage" href="#/p/${dp.id}" aria-label="${esc(dp.name)}">${pic(dp, dp.tones[0])}<span class="tags"><span class="tag">${d.percent}% off</span></span></a>
+    <div class="today-info"><p class="kicker">Today's deal</p><h2 id="todayH"><a href="#/p/${dp.id}">${esc(dp.name)}</a></h2><p class="muted">${esc(dp.line)}</p>
+      <p class="pd-price"><b>${money(dx.unit)}</b>${reg(dx.regular)}</p>
+      <p class="today-cd">Ends in ${cd(d.ends)}</p>${stockLine(dp.id)}
+      <div class="today-buy"><button class="btn solid magnet" type="button" data-add="${dp.id}"${out ? ' disabled' : ''}><span>${out ? 'Sold out' : dp.models ? 'Choose model' : 'Add to bag'}</span></button><a class="btn ghost" href="#/p/${dp.id}"><span>See details</span></a></div></div></section>` : ''}
+  ${w && w.ids.length ? sec('week', "This week's deals", `${w.percent}% off until the end of Sunday. Ends in ${cd(w.ends)}`, `<div class="grid">${w.ids.map((id) => card(byId[id])).join('')}</div>`) : ''}
+  ${sales.map((s) => sec(`sale-${esc(s.id)}`, esc(s.label), `${s.percent}% off. Ends in ${cd(s.ends)}`, `<div class="grid">${s.ids.map((id) => card(byId[id])).join('')}</div>`)).join('')}
+  ${(DEALS.bundles || []).length ? sec('bundles', 'Bundles', 'Things that go together, for less than buying them one by one at their regular price.', `<div class="bundles">${DEALS.bundles.map((b) => bundleHtml(b.id)).join('')}</div>`) : ''}
+  ${(DEALS.combos || []).length ? sec('combos', 'Mix and match', 'Pick from a group, and the group price is applied in the bag by itself.', DEALS.combos.map(comboHtml).join('')) : ''}
+  ${codes.map((c) => sec(`code-${esc(c.public)}`, 'Code', '', `<div class="code-card"><b>${esc(c.public)}</b><p>${esc(c.label)}. Type it in the bag. It works on items at their regular price, not on deals, bundles or combos, and one code per order.</p></div>`)).join('')}`;
+}
+function showDeals(arg) {
+  const el = $('#pdp');
+  $('#home').hidden = true; document.body.classList.add('sub'); el.hidden = false; document.title = `Deals | ${STORE.name}`; markNav('deals');
+  el.innerHTML = dealsHtml(); roll(el); watch(el);
+  if (MOTION) pdpCtx = gsap.context(() => {
+    const split = SplitText.create('#pdName', { type: 'lines', mask: 'lines', linesClass: 'ln' });
+    gsap.timeline({ delay: .2 }).from(split.lines, { yPercent: 110, duration: .9, ease: 'expo.out' })
+      .from('.deals-head p, .today-stage, .today-info > *', { y: 26, opacity: 0, duration: .7, stagger: .06, ease: 'power3.out', clearProps: 'transform,opacity' }, .15);
+    ScrollTrigger.batch('.dsec .card, .bundle, .combo', { start: 'top 94%', once: true, onEnter: (els) => gsap.from(els, { y: 40, opacity: 0, duration: .7, stagger: .06, ease: 'power3.out', clearProps: 'transform,opacity' }) });
+    magnets(el);
+  }, el);
+  dealsJump(arg, true);
+}
+const dealsJump = (arg, first) => { const to = arg && document.getElementById(`deal-${arg}`); if (to) setTimeout(() => jump(to, false), first ? 350 : 0); };
+
+let page = { kind: '', arg: '' };
 let pdpOff = null;
 function leavePdp() { pdpOff?.(); pdpOff = null; pdpCtx?.revert(); pdpCtx = null; const el = $('#pdp'); el.onclick = null; el.innerHTML = ''; el.hidden = true; $('#home').hidden = false; document.body.classList.remove('sub'); document.title = `${STORE.name}: ${STORE.line.toLowerCase()}`; markNav(F.dept); }
 
@@ -326,12 +490,15 @@ async function route(first) {
   if (busy) return;
   const { kind, arg } = parse();
   if (dlg.open) closeBag();
-  if ((kind === 'p' && byId[arg]) || (kind === 'info' && INFO[arg])) {
+  if (kind === 'deals' && view === 'pdp' && page.kind === 'deals') { page = { kind, arg }; dealsJump(arg); return; }   // already there: just scroll
+  if ((kind === 'p' && byId[arg]) || (kind === 'info' && INFO[arg]) || kind === 'deals') {
     if (view === 'home') homeY = scrollY;
-    await wipe(() => { if (view === 'pdp') { pdpOff?.(); pdpOff = null; pdpCtx?.revert(); pdpCtx = null; } kind === 'p' ? showPdp(byId[arg]) : showInfo(arg); view = 'pdp'; jump(0, true); window.ScrollTrigger?.refresh(); }, first);
+    page = { kind, arg };
+    await wipe(() => { if (view === 'pdp') { pdpOff?.(); pdpOff = null; pdpCtx?.revert(); pdpCtx = null; } if (kind === 'p') showPdp(byId[arg]); else if (kind === 'info') showInfo(arg); view = 'pdp'; jump(0, true); if (kind === 'deals') showDeals(arg); window.ScrollTrigger?.refresh(); watch(); }, first);
     return;
   }
-  if (kind === 'thanks') { bag = []; save(); paintBag(); history.replaceState(null, '', '#/'); setTimeout(() => toast('Thank you. Your order is in.'), 600); }
+  page = { kind, arg };
+  if (kind === 'thanks') { bag = []; bagCode = ''; save(); paintBag(); history.replaceState(null, '', '#/'); setTimeout(() => toast('Thank you. Your order is in.'), 600); }
   const back = view === 'pdp';
   const settle = () => {
     if (back) { leavePdp(); window.ScrollTrigger?.refresh(); }
@@ -538,11 +705,14 @@ document.addEventListener('click', (e) => {
     if (host) { const label = add.firstElementChild; add.classList.add('ok'); label.textContent = 'Added'; setTimeout(() => { add.classList.remove('ok'); label.textContent = 'Add to bag'; }, 1300); }
     return;
   }
+  const bun = t.closest('[data-bundle]');
+  if (bun) return addBundle(bun.dataset.bundle, bun.closest('.bundle')?.querySelector('.bundle-pics') || bun);
+  if (t.closest('[data-code-rm]')) { bagCode = ''; codeMsg = ''; save(); return paintBag(); }
   if (t.closest('#bagBtn, [data-open-bag]')) return openBag();
   if (t.closest('#bagClose')) return closeBag();
   if (t.closest('#pay')) return pay(t.closest('#pay'));
   const q = t.closest('[data-q]'), rm = t.closest('[data-rm]');
-  if (q) { const l = bag[q.dataset.q]; l.qty = clamp(l.qty + Number(q.dataset.d), 1, 10); save(); return paintBag(); }
+  if (q) { const l = bag[q.dataset.q]; l.qty = clamp(l.qty + Number(q.dataset.d), 1, l.id ? Math.max(1, maxQty(l.id)) : 10); save(); return paintBag(); }
   if (rm) { bag.splice(rm.dataset.rm, 1); save(); return paintBag(); }
   const port = t.closest('[data-port]');
   if (port) { const [side, k] = port.dataset.port.split(':'); pick[side] = pick[side] === k ? '' : k; return finder(); }
@@ -550,6 +720,7 @@ document.addEventListener('click', (e) => {
   if (chip) { F.dept = chip.dataset.dept; history.replaceState(null, '', F.dept === 'all' ? '#/shop' : `#/shop/${F.dept}`); return applyFilter(true); }
   if (t.closest('#clear')) { F.dept = 'all'; F.q = ''; $('#q').value = ''; applyFilter(true); }
 });
+document.addEventListener('submit', (e) => { if (e.target.id !== 'codeForm') return; e.preventDefault(); applyCode(e.target.elements.code.value); });
 $('#q').addEventListener('input', (e) => { F.q = e.target.value; applyFilter(true); });
 $('#sort').addEventListener('change', (e) => { F.sort = e.target.value; applyFilter(true); });
 history.scrollRestoration = 'manual';
